@@ -1,0 +1,40 @@
+{
+  "title": "Beer Off-Flavor Night (sample)",
+  "defaultDurationMs": 45000,
+  "abstainLabel": "Not sure / can't detect",
+  "_note": "PLACEHOLDER. Replace correct answers and options with the capsules you actually dose. Keep one clean control round so guests learn the baseline. This is your domain content to finalize.",
+  "rounds": [
+    {
+      "label": "A",
+      "correct": "No defect (clean)",
+      "control": true,
+      "options": ["No defect (clean)", "Diacetyl (butterscotch)", "DMS (cooked corn)", "Acetaldehyde (green apple)"]
+    },
+    {
+      "label": "B",
+      "correct": "Diacetyl (butterscotch)",
+      "options": ["Diacetyl (butterscotch)", "DMS (cooked corn)", "Acetaldehyde (green apple)", "Isovaleric (cheesy)"]
+    },
+    {
+      "label": "C",
+      "correct": "DMS (cooked corn)",
+      "options": ["DMS (cooked corn)", "Lightstruck (skunky)", "Diacetyl (butterscotch)", "Acetaldehyde (green apple)"]
+    },
+    {
+      "label": "D",
+      "correct": "Acetaldehyde (green apple)",
+      "options": ["Acetaldehyde (green apple)", "Trans-2-nonenal (cardboard)", "Ethyl acetate (solvent)", "DMS (cooked corn)"]
+    },
+    {
+      "label": "E",
+      "correct": "Trans-2-nonenal (cardboard)",
+      "options": ["Trans-2-nonenal (cardboard)", "Diacetyl (butterscotch)", "Lightstruck (skunky)", "Isovaleric (cheesy)"]
+    },
+    {
+      "label": "F",
+      "correct": "Lightstruck (skunky)",
+      "durationMs": 30000,
+      "options": ["Lightstruck (skunky)", "DMS (cooked corn)", "Acetaldehyde (green apple)", "Ethyl acetate (solvent)"]
+    }
+  ]
+}

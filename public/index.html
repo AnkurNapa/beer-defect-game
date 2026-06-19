@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#b45309" />
+    <title>Beer Off-Flavor Game</title>
+    <style>
+      :root {
+        --amber: #b45309;
+        --amber-dark: #7c3a06;
+        --cream: #fdf6ec;
+        --ink: #2b2118;
+        --muted: #8a7a68;
+        --good: #15803d;
+        --bad: #b91c1c;
+        --card: #fffdf9;
+        --line: #ece0cf;
+        --space: clamp(1rem, 3vw, 1.5rem);
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: radial-gradient(120% 80% at 50% 0%, #fff7ea 0%, var(--cream) 60%);
+        color: var(--ink);
+        -webkit-text-size-adjust: 100%;
+      }
+      #app { max-width: 30rem; margin: 0 auto; padding: var(--space); min-height: 100%; display: flex; flex-direction: column; }
+      h1 { font-size: clamp(1.5rem, 6vw, 2rem); margin: 0.2em 0; letter-spacing: -0.02em; }
+      h2 { font-size: 1.1rem; color: var(--muted); font-weight: 600; margin: 0 0 0.5rem; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: var(--space); box-shadow: 0 6px 20px rgba(124,58,6,0.06); }
+      .stack > * + * { margin-top: 1rem; }
+      label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+      input[type="text"] {
+        width: 100%; font-size: 1.1rem; padding: 0.9rem 1rem; border: 2px solid var(--line);
+        border-radius: 12px; background: #fff; color: var(--ink);
+      }
+      input[type="text"]:focus { outline: none; border-color: var(--amber); }
+      .consent { display: flex; gap: 0.6rem; align-items: flex-start; font-weight: 500; color: var(--muted); font-size: 0.95rem; }
+      .consent input { margin-top: 0.2rem; width: 1.2rem; height: 1.2rem; }
+      button {
+        font: inherit; font-weight: 700; cursor: pointer; border: none; border-radius: 14px;
+        padding: 1.1rem 1rem; font-size: 1.1rem; width: 100%; min-height: 56px;
+        background: var(--amber); color: #fff; transition: transform 80ms ease, filter 120ms ease;
+      }
+      button:active { transform: scale(0.98); }
+      button:disabled { filter: grayscale(0.5) opacity(0.55); cursor: default; }
+      .option { background: #fff; color: var(--ink); border: 2px solid var(--line); text-align: left; }
+      .option.picked { border-color: var(--amber); background: #fff4e2; }
+      .ghost { background: transparent; color: var(--amber-dark); border: 2px solid var(--line); }
+      .grid { display: grid; gap: 0.7rem; }
+      .pill { display: inline-block; background: #fff4e2; color: var(--amber-dark); border-radius: 999px; padding: 0.2rem 0.7rem; font-weight: 700; font-size: 0.85rem; }
+      .big { font-size: clamp(2.5rem, 14vw, 4rem); font-weight: 800; line-height: 1; }
+      .muted { color: var(--muted); }
+      .center { text-align: center; }
+      .result-good { color: var(--good); }
+      .result-bad { color: var(--bad); }
+      .timer { height: 8px; background: var(--line); border-radius: 999px; overflow: hidden; }
+      .timer > span { display: block; height: 100%; background: var(--amber); transition: width 250ms linear; }
+      ol.board { list-style: none; padding: 0; margin: 0; }
+      ol.board li { display: flex; justify-content: space-between; padding: 0.6rem 0.2rem; border-bottom: 1px solid var(--line); }
+      ol.board li.me { font-weight: 800; color: var(--amber-dark); }
+      .banner { position: fixed; inset: 0 0 auto 0; background: var(--bad); color: #fff; text-align: center; padding: 0.6rem; font-weight: 700; display: none; }
+      .grow { flex: 1; }
+      footer { margin-top: auto; padding-top: 1.5rem; color: var(--muted); font-size: 0.8rem; text-align: center; }
+      button:focus-visible, input:focus-visible { outline: 3px solid var(--amber-dark); outline-offset: 2px; }
+      h2:focus-visible { outline: none; }
+      .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+      .linklike { background: none; border: none; color: var(--muted); text-decoration: underline; font-size: 0.85rem; width: auto; min-height: auto; padding: 0.4rem; }
+      @media (prefers-reduced-motion: no-preference) {
+        @keyframes pop { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .pop { animation: pop 260ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+        button.option { transition: transform 80ms ease, border-color 120ms ease, background 120ms ease; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="banner" class="banner">Reconnecting...</div>
+    <div id="live" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+    <div id="app"></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      // ---- tiny DOM helper (text-only for untrusted values) ----
+      function el(tag, props = {}, children = []) {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(props)) {
+          if (k === 'class') node.className = v;
+          else if (k === 'text') node.textContent = v; // names/options always go here
+          else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+          else if (v !== null && v !== undefined) node.setAttribute(k, v);
+        }
+        for (const c of [].concat(children)) if (c) node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        return node;
+      }
+      const app = document.getElementById('app');
+      const banner = document.getElementById('banner');
+      const mount = (...nodes) => { app.replaceChildren(...nodes); };
+
+      // ---- persistence ----
+      const TOKEN_KEY = 'bdg.reconnectToken';
+      const NAME_KEY = 'bdg.name';
+      const getToken = () => localStorage.getItem(TOKEN_KEY);
+      const saveSession = (token, name) => { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(NAME_KEY, name); };
+
+      // ---- socket ----
+      const socket = io(); // relative: works through the tunnel
+      let me = null;       // { id, name }
+      let last = null;     // last snapshot
+      let timerHandle = null;
+
+      socket.on('connect', () => {
+        banner.style.display = 'none';
+        const token = getToken();
+        if (token) socket.emit('join', { reconnectToken: token }, onJoinAck);
+        else if (!me) renderJoin();
+        else socket.emit('resync');
+      });
+      socket.io.on('reconnect_attempt', () => { banner.style.display = 'block'; });
+      socket.on('disconnect', () => { banner.style.display = 'block'; });
+
+      socket.on('snapshot', (snap) => { last = snap; if (snap.player) me = snap.player; render(snap); });
+      socket.on('lobby_update', (lobby) => { if (last && last.phase === 'lobby') renderLobby(last, lobby.count); });
+      socket.on('round_started', (round) => { last = { phase: 'question', player: me, round }; render(last); });
+      socket.on('round_locked', () => { if (last && (last.phase === 'question' || last.phase === 'answered')) { last = { ...last, phase: last.phase === 'answered' ? 'answered_locked' : 'locked' }; render(last); } });
+      socket.on('round_revealed', (result) => { last = { phase: 'result', player: me, result, yourResult: last && last.yourResult }; render(last); });
+      socket.on('your_result', (yr) => { if (last && last.phase === 'result') { last.yourResult = yr; render(last); } });
+      socket.on('game_ended', (p) => { last = { phase: 'ended', player: me, leaderboard: p.leaderboard }; render(last); });
+
+      function onJoinAck(res) {
+        if (!res || !res.ok) {
+          // unknown token or error: clear and show the form
+          if (res && res.reason !== 'no_active_session') localStorage.removeItem(TOKEN_KEY);
+          return renderJoin(res && res.reason);
+        }
+        me = res.player;
+        if (res.reconnectToken) saveSession(res.reconnectToken, res.player.name);
+      }
+
+      // ---- screens ----
+      const live = document.getElementById('live');
+      function announce(msg) { if (live) live.textContent = msg; }
+      function leaveAndForget() {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(NAME_KEY);
+        try { socket.disconnect(); } catch {}
+        location.reload();
+      }
+
+      function frame(title, ...nodes) {
+        // Heading is focusable so screen readers track each phase change.
+        const heading = title ? el('h2', { text: title, tabindex: '-1' }) : null;
+        mount(
+          el('h1', { text: 'Beer Off-Flavor Game' }),
+          el('div', { class: 'grow stack' }, [heading, ...nodes]),
+          el('footer', {}, [
+            el('div', { text: 'Sip and spit to pace yourself. Please drink responsibly.' }),
+            me ? el('button', { class: 'linklike', text: 'Leave and forget me', onclick: leaveAndForget }) : null,
+            el('div', { text: 'Your name and score are shown on the shared leaderboard during the game.' }),
+          ]),
+        );
+        if (heading) heading.focus();
+      }
+
+      function renderJoin(errReason) {
+        const errors = {
+          name_empty: 'Please enter a name.',
+          name_too_long: 'That name is too long.',
+          name_invalid_chars: 'Please remove < or > from your name.',
+          consent_required: 'Please confirm to continue.',
+          room_full: 'Sorry, the game is full.',
+          no_active_session: 'The game has not started yet. Try again shortly.',
+        };
+        const nameInput = el('input', { type: 'text', maxlength: '24', placeholder: 'e.g. Sam', autocomplete: 'off', value: localStorage.getItem(NAME_KEY) || '' });
+        const consent = el('input', { type: 'checkbox' });
+        const btn = el('button', { text: 'Join the game', onclick: () => {
+          socket.emit('join', { name: nameInput.value, consent: consent.checked }, (res) => {
+            if (res && res.ok) { onJoinAck(res); }
+            else renderJoin(res && res.reason);
+          });
+        }});
+        frame(
+          null,
+          errReason ? el('div', { class: 'card', style: 'border-color:var(--bad);color:var(--bad)', text: errors[errReason] || 'Could not join.' }) : null,
+          el('div', { class: 'card stack' }, [
+            el('div', {}, [el('label', { text: 'Your name' }), nameInput]),
+            el('label', { class: 'consent' }, [consent, document.createTextNode('I am of legal drinking age and I am OK with my name and score appearing on the shared leaderboard. I will sip and spit to pace myself.')]),
+            btn,
+          ]),
+        );
+      }
+
+      function renderLobby(snap, countOverride) {
+        const count = countOverride ?? 0;
+        announce('You are in. Waiting for the host to start the next sample.');
+        frame('You are in',
+          el('div', { class: 'card center stack' }, [
+            el('div', { class: 'big', text: (me && me.name) || '' }),
+            el('p', { class: 'muted', text: 'Waiting for the host to start the next sample.' }),
+            count ? el('span', { class: 'pill', text: count + ' in the room' }) : null,
+          ]),
+        );
+      }
+
+      function clearTimer() { if (timerHandle) { clearInterval(timerHandle); timerHandle = null; } }
+
+      function renderQuestion(snap) {
+        clearTimer();
+        const round = snap.round;
+        const bar = el('span', { style: 'width:100%' });
+        const startedAt = round.startedAt || Date.now();
+        const tick = () => {
+          const remaining = Math.max(0, round.durationMs - (Date.now() - startedAt));
+          bar.style.width = (100 * remaining / round.durationMs) + '%';
+          if (remaining <= 0) clearTimer();
+        };
+        timerHandle = setInterval(tick, 250); tick();
+
+        const submit = (payload, node) => {
+          clearTimer();
+          [...app.querySelectorAll('button')].forEach((b) => (b.disabled = true));
+          if (node) node.classList.add('picked');
+          socket.emit('submit_answer', { roundId: round.roundId, ...payload }, () => {});
+        };
+
+        const options = round.options.map((opt) =>
+          el('button', { class: 'option', text: opt, onclick: (e) => submit({ selectedFlavor: opt }, e.currentTarget) }),
+        );
+
+        const isTri = round.isTriangle;
+        announce(
+          isTri
+            ? round.sampleLabel + '. Three samples, two are the same. Pick the odd one out.'
+            : 'Sample ' + round.sampleLabel + '. ' + (round.isControl ? 'This may be a clean control. Choose what you detect.' : 'Choose the off-flavor you detect.'),
+        );
+        const promptText = isTri
+          ? 'Two of these are the same. Which one is the odd one out?'
+          : round.isControl
+            ? 'This may be a clean control. What do you detect?'
+            : 'What off-flavor do you detect?';
+        const nodes = [
+          el('div', { class: 'timer', 'aria-hidden': 'true' }, [bar]),
+          el('p', { class: 'muted', text: promptText }),
+          el('div', { class: 'grid' }, options),
+        ];
+        // Triangle rounds force a choice: no abstain button.
+        if (!isTri) {
+          nodes.push(el('button', { class: 'ghost', text: round.abstainLabel, onclick: (e) => submit({ abstain: true }, e.currentTarget) }));
+        }
+        frame(isTri ? 'Odd one out: ' + round.sampleLabel : 'Sample ' + round.sampleLabel, ...nodes);
+      }
+
+      function renderWaiting(snap, withAnswer) {
+        clearTimer();
+        announce('Answer locked in. Waiting for the reveal.');
+        frame('Answer locked in',
+          el('div', { class: 'card center stack' }, [
+            el('div', { class: 'big', text: '✓' }),
+            el('p', { class: 'muted', text: 'Waiting for everyone else and the reveal.' }),
+          ]),
+        );
+      }
+
+      function renderResult(snap) {
+        clearTimer();
+        const r = snap.result || {};
+        const yr = snap.yourResult || {};
+        let verdict;
+        if (!yr.answered) verdict = el('div', { class: 'big muted', text: 'No answer' });
+        else if (yr.isAbstain) verdict = el('div', { class: 'big muted', text: 'You sat this one out' });
+        else verdict = el('div', { class: 'big pop ' + (yr.isCorrect ? 'result-good' : 'result-bad'), text: yr.isCorrect ? 'Correct!' : 'Not this time' });
+        announce((yr.answered ? (yr.isAbstain ? 'You sat this one out. ' : (yr.isCorrect ? 'Correct. ' : 'Not this time. ')) : 'No answer. ') + 'The answer was ' + (r.correctFlavor || '') + (yr.answered && !yr.isAbstain ? '. You earned ' + (yr.points || 0) + ' points.' : '.'));
+
+        const board = el('ol', { class: 'board' }, (r.leaderboard || []).slice(0, 8).map((row) =>
+          el('li', { class: me && row.playerId === me.id ? 'me' : '' }, [
+            el('span', { text: row.rank + '. ' + row.name }),
+            el('span', { text: String(row.points) }),
+          ]),
+        ));
+
+        frame('Sample ' + (r.sampleLabel || ''),
+          el('div', { class: 'card center stack' }, [
+            verdict,
+            el('p', {}, [document.createTextNode('Answer: '), el('strong', { text: r.correctFlavor || '' })]),
+            yr.answered && !yr.isAbstain ? el('span', { class: 'pill', text: '+' + (yr.points || 0) + ' points' }) : null,
+          ]),
+          el('div', { class: 'card stack' }, [el('h2', { text: 'Leaderboard' }), board]),
+        );
+      }
+
+      function renderEnded(snap) {
+        clearTimer();
+        const board = el('ol', { class: 'board' }, (snap.leaderboard || []).map((row, i) =>
+          el('li', { class: me && row.player_id === me.id ? 'me' : '' }, [
+            el('span', { text: (i + 1) + '. ' + row.name }),
+            el('span', { text: String(row.points) }),
+          ]),
+        ));
+        announce('Final results are in. Thanks for playing.');
+        frame('Final results', el('div', { class: 'card stack' }, [el('h2', { text: 'Thanks for playing!' }), board]));
+      }
+
+      function render(snap) {
+        switch (snap.phase) {
+          case 'lobby': return renderLobby(snap);
+          case 'question': return renderQuestion(snap);
+          case 'answered': return renderWaiting(snap, true);
+          case 'locked': return renderWaiting(snap, false);
+          case 'answered_locked': return renderWaiting(snap, true);
+          case 'result': return renderResult(snap);
+          case 'ended': return renderEnded(snap);
+          default: return renderLobby(snap);
+        }
+      }
+
+      renderJoin();
+    </script>
+  </body>
+</html>

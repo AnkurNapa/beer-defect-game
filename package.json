@@ -1,0 +1,20 @@
+{
+  "name": "beer-defect-game",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kahoot-style live beer off-flavor tasting game",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.10.0",
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.3"
+  }
+}

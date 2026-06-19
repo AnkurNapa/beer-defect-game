@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Host — Beer Off-Flavor Game</title>
+    <style>
+      :root {
+        --amber: #b45309; --amber-dark: #7c3a06; --cream: #fdf6ec; --ink: #2b2118;
+        --muted: #8a7a68; --good: #15803d; --line: #ece0cf; --card: #fffdf9;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--cream); color: var(--ink); }
+      #app { max-width: 80rem; margin: 0 auto; padding: 2vw; }
+      h1 { font-size: clamp(1.5rem, 3vw, 2.4rem); margin: 0 0 1rem; letter-spacing: -0.02em; }
+      .grid2 { display: grid; grid-template-columns: 22rem 1fr; gap: 1.5rem; align-items: start; }
+      @media (max-width: 60rem) { .grid2 { grid-template-columns: 1fr; } }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 1.5rem; box-shadow: 0 8px 28px rgba(124,58,6,0.07); }
+      .qr { width: 100%; aspect-ratio: 1; display: grid; place-items: center; }
+      .qr svg { width: 100%; height: 100%; }
+      .pin { font-size: clamp(2rem, 5vw, 3.2rem); font-weight: 800; letter-spacing: 0.15em; color: var(--amber-dark); }
+      .muted { color: var(--muted); }
+      .sample-num { font-size: clamp(4rem, 16vw, 11rem); font-weight: 900; line-height: 0.9; color: var(--amber); letter-spacing: -0.04em; }
+      .count { font-size: clamp(2rem, 6vw, 4rem); font-weight: 800; }
+      button { font: inherit; font-weight: 800; cursor: pointer; border: none; border-radius: 14px; padding: 1rem 1.4rem; font-size: 1.2rem; background: var(--amber); color: #fff; }
+      button.secondary { background: transparent; color: var(--amber-dark); border: 2px solid var(--line); }
+      button:disabled { filter: opacity(0.4); cursor: default; }
+      .row { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; }
+      .dots { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+      .dot { width: 2.2rem; height: 2.2rem; border-radius: 8px; display: grid; place-items: center; font-weight: 800; background: #f0e6d6; color: var(--muted); }
+      .dot.done { background: var(--good); color: #fff; }
+      .dot.open { background: var(--amber); color: #fff; }
+      ol.board { list-style: none; padding: 0; margin: 0; }
+      ol.board li { display: flex; justify-content: space-between; padding: 0.7rem 0.4rem; border-bottom: 1px solid var(--line); font-size: 1.3rem; }
+      ol.board li:first-child { font-size: 1.7rem; font-weight: 800; }
+      .modal { position: fixed; inset: 0; background: rgba(43,33,24,0.55); display: none; place-items: center; padding: 1rem; }
+      .modal.show { display: grid; }
+      .modal .card { max-width: 28rem; text-align: center; }
+      .tokenbar input { font: inherit; padding: 0.7rem; border: 2px solid var(--line); border-radius: 10px; width: 18rem; }
+      button:focus-visible, input:focus-visible { outline: 3px solid var(--amber-dark); outline-offset: 2px; }
+      button:hover { filter: brightness(1.05); }
+      button.secondary:hover { background: #f7efe2; }
+      @media (prefers-reduced-motion: no-preference) { .dot { transition: background 200ms ease; } }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="modal" class="modal"><div class="card"></div></div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      function el(tag, props = {}, children = []) {
+        const n = document.createElement(tag);
+        for (const [k, v] of Object.entries(props)) {
+          if (k === 'class') n.className = v;
+          else if (k === 'text') n.textContent = v;
+          else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+          else if (v !== null && v !== undefined) n.setAttribute(k, v);
+        }
+        for (const c of [].concat(children)) if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+        return n;
+      }
+      const app = document.getElementById('app');
+      const modal = document.getElementById('modal');
+      const params = new URLSearchParams(location.search);
+
+      const socket = io();
+      let host = null; // last host_state
+      let token = params.get('token') || sessionStorage.getItem('bdg.hostToken') || '';
+
+      socket.on('connect', () => { if (token) doHostJoin(token); else renderTokenPrompt(); });
+      socket.on('host_state', (h) => { host = h; render(); });
+
+      // Resolve the public (tunnel) join URL from the server. Shows "warming up"
+      // until the launch script has written it, then renders the QR.
+      let joinUrl = null;
+      function resolveJoinUrl() {
+        fetch('/api/join-url').then((r) => r.json()).then((d) => {
+          if (d.ready && d.url) { joinUrl = d.url; if (host) render(); }
+          else setTimeout(resolveJoinUrl, 1500);
+        }).catch(() => setTimeout(resolveJoinUrl, 1500));
+      }
+      resolveJoinUrl();
+      socket.on('answer_tick', (c) => { if (host && host.current) { host.counts = c; render(); } });
+
+      function doHostJoin(t) {
+        socket.emit('host_join', { token: t }, (res) => {
+          if (res && res.ok) { token = t; sessionStorage.setItem('bdg.hostToken', t); host = res.host; render(); }
+          else renderTokenPrompt(res && res.reason);
+        });
+      }
+
+      function renderTokenPrompt(reason) {
+        const input = el('input', { type: 'text', placeholder: 'paste host token', value: token });
+        app.replaceChildren(
+          el('h1', { text: 'Host sign-in' }),
+          el('div', { class: 'card row tokenbar' }, [
+            input,
+            el('button', { text: 'Open host screen', onclick: () => doHostJoin(input.value.trim()) }),
+          ]),
+          reason ? el('p', { class: 'muted', text: 'Could not sign in: ' + reason }) : null,
+        );
+      }
+
+      function confirmStart(label, onYes) {
+        modal.querySelector('.card').replaceChildren(
+          el('h1', { text: 'Start Sample ' + label + '?' }),
+          el('p', { class: 'muted', text: 'Confirm cup ' + label + ' is poured and in front of the guests before the timer starts.' }),
+          el('div', { class: 'row', style: 'justify-content:center' }, [
+            el('button', { class: 'secondary', text: 'Not yet', onclick: () => modal.classList.remove('show') }),
+            el('button', { text: 'Yes, start ' + label, onclick: () => { modal.classList.remove('show'); onYes(); } }),
+          ]),
+        );
+        modal.classList.add('show');
+      }
+
+      const act = (event, payload) => socket.emit(event, payload || {}, () => {});
+
+      function controls() {
+        const cur = host.current;
+        const next = host.next;
+        const buttons = [];
+        const status = cur ? cur.status : null;
+
+        if (status === 'open') {
+          buttons.push(el('button', { text: 'Reveal answer', onclick: () => act('reveal', { roundId: cur.roundId }) }));
+          buttons.push(el('button', { class: 'secondary', text: 'Lock now', onclick: () => act('lock_round', { roundId: cur.roundId }) }));
+        } else if (status === 'locked') {
+          buttons.push(el('button', { text: 'Reveal answer', onclick: () => act('reveal', { roundId: cur.roundId }) }));
+        } else {
+          if (next) buttons.push(el('button', { text: 'Start Sample ' + next.label, onclick: () => confirmStart(next.label, () => act('next_round')) }));
+          else if (host.session.status !== 'ended') buttons.push(el('button', { text: 'Finish game', onclick: () => act('end_game') }));
+        }
+        if (host.session.status !== 'ended') buttons.push(el('button', { class: 'secondary', text: 'End game', onclick: () => act('end_game') }));
+        return el('div', { class: 'row' }, buttons);
+      }
+
+      function render() {
+        if (!host) return;
+        const cur = host.current;
+        const c = host.counts || { total: 0, answered: 0, correct: 0 };
+
+        const left = el('div', { class: 'card', style: 'text-align:center' }, [
+          el('h1', { text: 'Scan to join' }),
+          joinUrl ? el('div', { class: 'qr', id: 'qr' }) : el('p', { class: 'muted', style: 'padding:3rem 0', text: 'Tunnel warming up...' }),
+          joinUrl ? el('p', { class: 'muted', text: joinUrl }) : null,
+          el('div', {}, [el('div', { class: 'muted', text: 'or enter PIN' }), el('div', { class: 'pin', text: host.session.pin })]),
+          el('p', { class: 'count', text: c.total + ' joined' }),
+          host.session.isTest ? el('span', { class: 'muted', text: '(test session)' }) : null,
+        ]);
+
+        const dots = el('div', { class: 'dots' }, host.rounds.map((r) =>
+          el('div', { class: 'dot ' + (r.status === 'revealed' ? 'done' : (r.status === 'open' || r.status === 'locked') ? 'open' : ''), text: r.label }),
+        ));
+
+        const board = el('ol', { class: 'board' }, (host.leaderboard || []).slice(0, 8).map((row, i) =>
+          el('li', {}, [el('span', { text: (i + 1) + '. ' + row.name }), el('span', { text: String(row.points) })]),
+        ));
+
+        const main = el('div', { class: 'card' }, [
+          el('div', { class: 'row', style: 'justify-content:space-between' }, [
+            el('div', {}, [
+              el('div', { class: 'muted', text: cur ? 'Current sample' : (host.session.status === 'ended' ? 'Game over' : 'Ready') }),
+              el('div', { class: 'sample-num', text: cur ? cur.label : (host.next ? host.next.label : '–') }),
+            ]),
+            el('div', { style: 'text-align:right' }, [
+              el('div', { class: 'muted', text: 'answered' }),
+              el('div', { class: 'count', text: c.answered + ' / ' + c.total }),
+            ]),
+          ]),
+          dots,
+          el('div', { style: 'margin-top:1.2rem' }, [controls()]),
+          el('div', { style: 'margin-top:1.5rem' }, [el('h1', { text: 'Leaderboard' }), board]),
+        ]);
+
+        app.replaceChildren(el('div', { class: 'grid2' }, [left, main]));
+
+        // load QR after mount (only once the public URL is known)
+        if (joinUrl) {
+          fetch('/api/qr?text=' + encodeURIComponent(joinUrl))
+            .then((r) => r.text())
+            .then((svg) => { const box = document.getElementById('qr'); if (box) box.innerHTML = svg; })
+            .catch(() => {});
+        }
+      }
+    </script>
+  </body>
+</html>

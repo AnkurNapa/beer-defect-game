@@ -1,0 +1,17 @@
+{
+  "title": "Triangle Test Night (sample)",
+  "defaultDurationMs": 60000,
+  "abstainLabel": "Not sure / can't detect",
+  "_note": "Triangle / odd-one-out rounds: pour 3 cups, two identical and one dosed with a defect. 'cups' are the codes written on the physical cups; 'odd' is the dosed one. Players are forced to pick (no abstain). You can mix triangle and flavor rounds in one game, shown by the last round.",
+  "rounds": [
+    { "type": "triangle", "label": "Triangle 1", "cups": ["472", "915", "238"], "odd": "915" },
+    { "type": "triangle", "label": "Triangle 2", "cups": ["603", "187", "744"], "odd": "744" },
+    { "type": "triangle", "label": "Triangle 3", "cups": ["359", "812", "526"], "odd": "359", "durationMs": 45000 },
+    {
+      "type": "flavor",
+      "label": "Bonus",
+      "correct": "Diacetyl (butterscotch)",
+      "options": ["Diacetyl (butterscotch)", "DMS (cooked corn)", "Acetaldehyde (green apple)"]
+    }
+  ]
+}
